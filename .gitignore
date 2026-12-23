@@ -1,0 +1,9 @@
+# Reklam ve tanıtım videoları (büyük medya dosyaları)
+*.mp4
+*.mov
+*.avi
+
+# Sistem dosyaları
+.DS_Store
+Thumbs.db
+desktop.ini
