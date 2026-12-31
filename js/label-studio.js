@@ -248,7 +248,7 @@
         ctx.fill();
         break;
 
-      case "white-flowers":
+      case "beyaz-cicekler":
         // Zarif 6 yapraklı beyaz zambak / gardenya buketi
         for (let i = 0; i < 6; i++) {
           ctx.save();

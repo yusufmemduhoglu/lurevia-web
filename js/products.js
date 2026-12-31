@@ -178,8 +178,8 @@ const SCENTS = [
     recommendedSpaces: ["Salon", "Butik & Mağaza", "Araç İçi"]
   },
   {
-    id: "white-flowers",
-    name: "White Flowers",
+    id: "beyaz-cicekler",
+    name: "Beyaz Çiçekler",
     family: "ciceksi",
     familyLabel: "Çiçeksi & Sofistike",
     badge: "Sofistike",
@@ -187,15 +187,15 @@ const SCENTS = [
     moods: ["zarif"],
     shortDesc: "Gardenya, portakal çiçeği ve beyaz zambak buketinin aydınlık, lüks ve modern yorumu.",
     story:
-      "Saf beyaz çiçeklerin zarafetini tek bir şişede toplayan White Flowers; gardenya, sümbülteber ve portakal çiçeğinin aydınlık buketiyle bulunduğu her ortama seçkin bir otel lobisi şıklığı taşır.",
+      "Saf beyaz çiçeklerin zarafetini tek bir şişede toplayan Beyaz Çiçekler; gardenya, sümbülteber ve portakal çiçeğinin aydınlık buketiyle bulunduğu her ortama seçkin bir otel lobisi şıklığı taşır.",
     notes: {
       top: ["Portakal Çiçeği", "Bergamot", "Yeşil Mandalina"],
       heart: ["Gardenya", "Beyaz Zambak", "Sümbülteber"],
       base: ["Kremsi Misk", "Beyaz Sedir"]
     },
     images: {
-      room: "assets/images/room-white-flowers.jpg",
-      car: "assets/images/car-white-flowers.jpg"
+      room: "assets/images/room-beyaz-cicekler.jpg",
+      car: "assets/images/car-beyaz-cicekler.jpg"
     },
     accentColor: "#B69B6E",
     availableForms: ["room", "car"],
