@@ -1171,6 +1171,115 @@ p {
   word-break: break-all;
 }
 
+.qr-mode-fields[hidden] {
+  display: none;
+}
+
+.map-search-row {
+  display: flex;
+  gap: 0.45rem;
+  margin-top: 0.65rem;
+}
+
+.map-search-row input[type="text"] {
+  flex: 1;
+  min-width: 0;
+  padding: 0.62rem 0.8rem;
+  font-size: 0.84rem;
+}
+
+.map-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.62rem 0.9rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-navy);
+  color: var(--text-on-dark);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--transition), border-color var(--transition);
+}
+
+.map-action-btn:hover {
+  background-color: #1c3147;
+  border-color: var(--gold);
+}
+
+.map-action-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.map-locate-btn {
+  padding: 0.62rem 0.72rem;
+  background-color: var(--bg-ivory);
+  color: var(--bg-navy);
+}
+
+.map-locate-btn:hover {
+  background-color: var(--bg-sand);
+  color: var(--bg-navy);
+}
+
+.map-locate-btn svg {
+  width: 17px;
+  height: 17px;
+}
+
+.location-map-picker {
+  width: 100%;
+  height: 240px;
+  margin-top: 0.65rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background-color: var(--bg-sand);
+  overflow: hidden;
+  z-index: 1;
+}
+
+.map-offline-fallback {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 1.25rem;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.lurevia-map-pin {
+  background: transparent;
+  border: none;
+}
+
+.map-picker-hint {
+  margin-top: 0.45rem;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.map-picker-status {
+  margin-top: 0.35rem;
+  font-size: 0.76rem;
+  font-weight: 500;
+  color: #5b7254;
+}
+
+.map-picker-status.is-error {
+  color: #9e2d2d;
+}
+
+.map-picker-status[hidden] {
+  display: none;
+}
+
 .studio-pill-group {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
@@ -2472,6 +2581,10 @@ p {
 
   .footer-grid {
     grid-template-columns: 1fr;
+  }
+
+  .location-map-picker {
+    height: 210px;
   }
 
   .floating-whatsapp span {

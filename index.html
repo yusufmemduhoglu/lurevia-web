@@ -20,6 +20,7 @@
     rel="stylesheet" />
 
   <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
   <link rel="preload" as="image" href="assets/images/hero-collection.jpg" fetchpriority="high" />
 </head>
 
@@ -284,11 +285,11 @@
       <div class="container">
         <div class="section-header center reveal">
           <p class="eyebrow"><span class="eyebrow-line"></span>ŞİŞE ETİKETİ STÜDYOSU<span class="eyebrow-line"></span></p>
-          <h2 class="section-title">Kendi Marka Etiketinizi ve WhatsApp Karekodunuzu Oluşturun</h2>
+          <h2 class="section-title">Kendi Marka Etiketinizi ve Karekodunuzu Oluşturun</h2>
           <p class="section-subtitle">
-            Marka logonuzu, sloganınızı ve telefon numaranızı girerek şişelerin üzerine yapıştırılmaya hazır
-            yüksek çözünürlüklü <strong>Logo + Slogan</strong> etiketi ile <strong>WhatsApp Karekod</strong>
-            etiketini iki ayrı görsel olarak anında oluşturup indirin.
+            Marka logonuzu, sloganınızı ve telefon numaranızı veya Google Maps konumunuzu girerek şişelerin üzerine
+            yapıştırılmaya hazır yüksek çözünürlüklü <strong>Logo + Slogan</strong> etiketi ile
+            <strong>WhatsApp veya Adres Karekod</strong> etiketini iki ayrı görsel olarak anında oluşturup indirin.
           </p>
         </div>
 
@@ -367,8 +368,21 @@
               </div>
             </div>
 
-            <!-- Telefon Numarası (WhatsApp QR) -->
+            <!-- Karekod Türü Seçimi -->
             <div class="form-group">
+              <label>Karekod Türü</label>
+              <div class="studio-pill-group" role="group" aria-label="Karekod türü">
+                <button type="button" class="studio-pill active" data-qr-mode="whatsapp">
+                  WhatsApp
+                </button>
+                <button type="button" class="studio-pill" data-qr-mode="location">
+                  Adres / Konum (Maps)
+                </button>
+              </div>
+            </div>
+
+            <!-- Telefon Numarası (WhatsApp QR) -->
+            <div class="form-group qr-mode-fields" id="qrWhatsappFields">
               <label for="labelPhoneInput">Telefon Numarası <span class="label-hint">(WhatsApp Karekod için)</span></label>
               <input
                 type="tel"
@@ -381,6 +395,55 @@
                 <a href="https://wa.me/905064202225" id="qrTargetLink" target="_blank" rel="noopener noreferrer">
                   https://wa.me/905064202225
                 </a>
+              </div>
+            </div>
+
+            <!-- Adres / Google Maps Konum (Adres QR) -->
+            <div class="qr-mode-fields" id="qrLocationFields" hidden>
+              <div class="form-group">
+                <label for="labelLocationNameInput">Adres / Konum Yazısı <span class="label-hint">(Etikette görünür)</span></label>
+                <input
+                  type="text"
+                  id="labelLocationNameInput"
+                  maxlength="80"
+                  value="İstanbul, Türkiye"
+                  placeholder="Örn. LUREVIA Mağaza · Beyoğlu, İstanbul"
+                />
+              </div>
+
+              <div class="form-group">
+                <label for="labelMapsInput">Google Maps Linki, Koordinat veya Adres</label>
+                <input
+                  type="text"
+                  id="labelMapsInput"
+                  placeholder="https://maps.app.goo.gl/... veya 41.008238, 28.978359"
+                />
+                <div class="map-search-row">
+                  <input
+                    type="text"
+                    id="mapSearchInput"
+                    placeholder="Haritada yer veya adres ara..."
+                    aria-label="Haritada yer veya adres ara"
+                  />
+                  <button type="button" class="map-action-btn" id="mapSearchBtn">Ara</button>
+                  <button type="button" class="map-action-btn map-locate-btn" id="mapLocateBtn" title="Mevcut konumumu kullan" aria-label="Mevcut konumumu kullan">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                      <circle cx="12" cy="12" r="3" />
+                      <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+                    </svg>
+                  </button>
+                </div>
+                <div class="location-map-picker" id="locationMapPicker" aria-label="Google Maps konum seçici harita"></div>
+                <p class="map-picker-hint">
+                  Haritaya tıklayarak veya pini sürükleyerek konumu işaretleyin; Google Maps karekodu anında güncellenir.
+                </p>
+                <p class="map-picker-status" id="mapPickerStatus" role="status" aria-live="polite" hidden></p>
+                <div class="qr-link-preview">
+                  <span>Google Maps Bağlantısı:</span>
+                  <a href="https://www.google.com/maps?q=41.008238,28.978359" id="locationQrTargetLink" target="_blank" rel="noopener noreferrer">
+                    https://www.google.com/maps?q=41.008238,28.978359
+                  </a>
+                </div>
               </div>
             </div>
 
@@ -441,17 +504,17 @@
                 </button>
               </article>
 
-              <!-- Etiket 2: WhatsApp Karekod -->
+              <!-- Etiket 2: Karekod (WhatsApp veya Google Maps Adres) -->
               <article class="label-preview-card">
                 <div class="preview-card-header">
                   <div>
                     <span class="preview-step-tag">2. GÖRSEL · ARKA YÜZ</span>
-                    <h4>WhatsApp Karekod Etiketi</h4>
+                    <h4 id="qrCardTitle">WhatsApp Karekod Etiketi</h4>
                   </div>
                   <span class="preview-dim-badge" id="qrDimBadge">1200 × 1200 px</span>
                 </div>
                 <div class="canvas-stage" id="qrCanvasStage">
-                  <canvas id="qrLabelCanvas" width="1200" height="1200" aria-label="WhatsApp karekod şişe etiketi önizlemesi"></canvas>
+                  <canvas id="qrLabelCanvas" width="1200" height="1200" aria-label="Karekod şişe etiketi önizlemesi"></canvas>
                 </div>
                 <button type="button" class="btn btn-outline-dark btn-block" id="downloadQrBtn">
                   WhatsApp Karekodunu İndir (PNG)
@@ -860,6 +923,7 @@
   <script src="js/products.js" defer></script>
   <script src="js/qrcode.js" defer></script>
   <script src="js/app.js" defer></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin="" defer></script>
   <script src="js/label-studio.js" defer></script>
 </body>
 

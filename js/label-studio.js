@@ -58,6 +58,9 @@
     }
   };
 
+  const DEFAULT_LAT = 41.008238;
+  const DEFAULT_LNG = 28.978359;
+
   const studioState = {
     uploadedImage: null,
     uploadedFileName: "",
@@ -65,10 +68,18 @@
     slogan: "Güzel kokularla yeni bir yaşam yolculuğu",
     scentId: "mango",
     scentDisplay: "both", // 'both' | 'name' | 'emblem' | 'none'
+    qrMode: "whatsapp", // 'whatsapp' | 'location'
     phone: "+90 (506) 420 22 25",
+    locationName: "İstanbul, Türkiye",
+    mapsInput: "",
+    lat: DEFAULT_LAT,
+    lng: DEFAULT_LNG,
     shape: "square", // 'square' (100 ml) | 'circle' (10 ml)
     theme: "ivory"
   };
+
+  let mapInstance = null;
+  let mapMarker = null;
 
   const dom = {};
 
@@ -85,8 +96,19 @@
     dom.sloganInput = document.getElementById("labelSloganInput");
     dom.scentSelect = document.getElementById("labelScentSelect");
     dom.scentDisplaySelect = document.getElementById("labelScentDisplaySelect");
+    dom.qrWhatsappFields = document.getElementById("qrWhatsappFields");
+    dom.qrLocationFields = document.getElementById("qrLocationFields");
     dom.phoneInput = document.getElementById("labelPhoneInput");
     dom.qrTargetLink = document.getElementById("qrTargetLink");
+    dom.locationNameInput = document.getElementById("labelLocationNameInput");
+    dom.mapsInput = document.getElementById("labelMapsInput");
+    dom.mapSearchInput = document.getElementById("mapSearchInput");
+    dom.mapSearchBtn = document.getElementById("mapSearchBtn");
+    dom.mapLocateBtn = document.getElementById("mapLocateBtn");
+    dom.locationMapPicker = document.getElementById("locationMapPicker");
+    dom.mapPickerStatus = document.getElementById("mapPickerStatus");
+    dom.locationQrTargetLink = document.getElementById("locationQrTargetLink");
+    dom.qrCardTitle = document.getElementById("qrCardTitle");
     dom.frontDimBadge = document.getElementById("frontDimBadge");
     dom.qrDimBadge = document.getElementById("qrDimBadge");
     dom.frontStage = document.getElementById("frontCanvasStage");
@@ -338,6 +360,273 @@
   function getWhatsappUrl() {
     const digits = normalizeWhatsappNumber(studioState.phone);
     return `https://wa.me/${digits}`;
+  }
+
+  /* ------------------------------------------------------------------
+     Google Maps URL & Coordinate Parsing
+     ------------------------------------------------------------------ */
+  function isValidLatLng(lat, lng) {
+    return (
+      Number.isFinite(lat) &&
+      Number.isFinite(lng) &&
+      lat >= -90 &&
+      lat <= 90 &&
+      lng >= -180 &&
+      lng <= 180
+    );
+  }
+
+  function formatCoords(lat, lng) {
+    return `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+  }
+
+  function buildGoogleMapsCoordsUrl(lat, lng) {
+    return `https://www.google.com/maps?q=${lat.toFixed(6)},${lng.toFixed(6)}`;
+  }
+
+  function extractCoordsFromText(raw) {
+    const str = String(raw || "").trim();
+    if (!str) return null;
+
+    // 1) Doğrudan "lat, lng" veya "lat lng"
+    const plainMatch = str.match(/^(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)$/);
+    if (plainMatch) {
+      const lat = parseFloat(plainMatch[1]);
+      const lng = parseFloat(plainMatch[2]);
+      if (isValidLatLng(lat, lng)) return { lat, lng };
+    }
+
+    // 2) Google Maps işaretli pin koordinatları (!3dLAT!4dLNG) — viewport (@) değerinden daha kesindir
+    const pinMatch = str.match(/!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/);
+    if (pinMatch) {
+      const lat = parseFloat(pinMatch[1]);
+      const lng = parseFloat(pinMatch[2]);
+      if (isValidLatLng(lat, lng)) return { lat, lng };
+    }
+
+    // 3) Query parametreleri: ?q=lat,lng, &query=lat,lng, &ll=lat,lng, &center=lat,lng
+    const paramMatch = str.match(/[?&](?:q|query|ll|center|destination|daddr)=(-?\d+(?:\.\d+)?)(?:,|%2C|\s+)(-?\d+(?:\.\d+)?)/i);
+    if (paramMatch) {
+      const lat = parseFloat(paramMatch[1]);
+      const lng = parseFloat(paramMatch[2]);
+      if (isValidLatLng(lat, lng)) return { lat, lng };
+    }
+
+    // 4) Viewport koordinatları: /@lat,lng
+    const atMatch = str.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
+    if (atMatch) {
+      const lat = parseFloat(atMatch[1]);
+      const lng = parseFloat(atMatch[2]);
+      if (isValidLatLng(lat, lng)) return { lat, lng };
+    }
+
+    return null;
+  }
+
+  function resolveLocationQrData() {
+    const raw = String(studioState.mapsInput || "").trim();
+    const labelText = String(studioState.locationName || "").trim();
+
+    if (!raw) {
+      return {
+        url: buildGoogleMapsCoordsUrl(studioState.lat, studioState.lng),
+        coords: { lat: studioState.lat, lng: studioState.lng },
+        displayText: labelText || formatCoords(studioState.lat, studioState.lng)
+      };
+    }
+
+    const extracted = extractCoordsFromText(raw);
+    if (extracted) {
+      return {
+        url: buildGoogleMapsCoordsUrl(extracted.lat, extracted.lng),
+        coords: extracted,
+        displayText: labelText || formatCoords(extracted.lat, extracted.lng)
+      };
+    }
+
+    if (/^https?:\/\//i.test(raw)) {
+      return {
+        url: raw,
+        coords: null,
+        displayText: labelText || "Konumu Haritada Aç"
+      };
+    }
+
+    return {
+      url: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(raw)}`,
+      coords: null,
+      displayText: labelText || raw
+    };
+  }
+
+  function setMapStatus(message, isError) {
+    if (!dom.mapPickerStatus) return;
+    if (!message) {
+      dom.mapPickerStatus.textContent = "";
+      dom.mapPickerStatus.hidden = true;
+      dom.mapPickerStatus.classList.remove("is-error");
+      return;
+    }
+    dom.mapPickerStatus.textContent = message;
+    dom.mapPickerStatus.classList.toggle("is-error", Boolean(isError));
+    dom.mapPickerStatus.hidden = false;
+  }
+
+  function initLocationMap() {
+    if (!dom.locationMapPicker) return;
+
+    if (mapInstance) {
+      setTimeout(() => {
+        mapInstance.invalidateSize();
+      }, 60);
+      return;
+    }
+
+    if (typeof window.L === "undefined") {
+      dom.locationMapPicker.innerHTML =
+        '<div class="map-offline-fallback">Etkileşimli harita şu an yüklenemedi (internet bağlantısı gerekebilir). Yukarıdaki alana Google Maps linki, koordinat veya adres yapıştırarak karekodu oluşturabilirsiniz.</div>';
+      return;
+    }
+
+    const L = window.L;
+    mapInstance = L.map(dom.locationMapPicker, {
+      center: [studioState.lat, studioState.lng],
+      zoom: 13,
+      scrollWheelZoom: false
+    });
+
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap",
+      maxZoom: 19
+    }).addTo(mapInstance);
+
+    const pinIcon = L.divIcon({
+      className: "lurevia-map-pin",
+      html: '<svg width="32" height="40" viewBox="0 0 32 40" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M16 1C7.716 1 1 7.716 1 16c0 10.25 13.3 21.9 14.37 22.83a1 1 0 0 0 1.26 0C17.7 37.9 31 26.25 31 16 31 7.716 24.284 1 16 1Z" fill="#132232" stroke="#FAF9F6" stroke-width="2"/><circle cx="16" cy="15" r="5.5" fill="#B69B6E"/></svg>',
+      iconSize: [32, 40],
+      iconAnchor: [16, 39]
+    });
+
+    mapMarker = L.marker([studioState.lat, studioState.lng], {
+      draggable: true,
+      icon: pinIcon
+    }).addTo(mapInstance);
+
+    function applyPickedCoords(lat, lng) {
+      studioState.lat = lat;
+      studioState.lng = lng;
+      studioState.mapsInput = formatCoords(lat, lng);
+      if (dom.mapsInput) {
+        dom.mapsInput.value = studioState.mapsInput;
+      }
+      setMapStatus(`Konum işaretlendi: ${formatCoords(lat, lng)}`, false);
+      updateStageMeta();
+      renderQrLabel();
+    }
+
+    mapMarker.on("dragend", () => {
+      const pos = mapMarker.getLatLng();
+      applyPickedCoords(pos.lat, pos.lng);
+    });
+
+    mapInstance.on("click", (event) => {
+      const { lat, lng } = event.latlng;
+      mapMarker.setLatLng([lat, lng]);
+      applyPickedCoords(lat, lng);
+    });
+
+    setTimeout(() => {
+      mapInstance.invalidateSize();
+    }, 80);
+  }
+
+  function moveMapPin(lat, lng, zoom) {
+    studioState.lat = lat;
+    studioState.lng = lng;
+    if (mapInstance && mapMarker) {
+      mapMarker.setLatLng([lat, lng]);
+      if (typeof zoom === "number") {
+        mapInstance.setView([lat, lng], zoom);
+      } else {
+        mapInstance.panTo([lat, lng]);
+      }
+    }
+  }
+
+  async function searchAddressOnMap() {
+    if (!dom.mapSearchInput) return;
+    const query = dom.mapSearchInput.value.trim();
+    if (!query) {
+      setMapStatus("Lütfen aramak için bir adres veya yer adı yazın.", true);
+      return;
+    }
+
+    if (dom.mapSearchBtn) dom.mapSearchBtn.disabled = true;
+    setMapStatus("Konum aranıyor...", false);
+
+    try {
+      const endpoint = `https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=tr&q=${encodeURIComponent(query)}`;
+      const res = await fetch(endpoint);
+      if (!res.ok) throw new Error("Search failed");
+      const results = await res.json();
+      if (!results || !results.length) {
+        setMapStatus("Adres bulunamadı. Farklı bir ifade deneyin veya haritadan el ile işaretleyin.", true);
+        return;
+      }
+
+      const hit = results[0];
+      const lat = parseFloat(hit.lat);
+      const lng = parseFloat(hit.lon);
+      moveMapPin(lat, lng, 16);
+      studioState.mapsInput = formatCoords(lat, lng);
+      if (dom.mapsInput) dom.mapsInput.value = studioState.mapsInput;
+
+      // Etiket üzerindeki adres yazısı varsayılandaysa veya boşsa arama sonucunu kısaltıp öner
+      if (!studioState.locationName.trim() || studioState.locationName === "İstanbul, Türkiye") {
+        const shortParts = String(hit.display_name || query).split(",").map((s) => s.trim()).filter(Boolean);
+        const suggested = shortParts.slice(0, 3).join(", ").slice(0, 80);
+        if (suggested) {
+          studioState.locationName = suggested;
+          if (dom.locationNameInput) dom.locationNameInput.value = suggested;
+        }
+      }
+
+      setMapStatus("Konum bulundu ve haritada işaretlendi. Gerekirse pini sürükleyip ince ayar yapabilirsiniz.", false);
+      updateStageMeta();
+      renderQrLabel();
+    } catch (err) {
+      setMapStatus("Harita aramasına ulaşılamadı. Google Maps linki yapıştırarak veya haritaya tıklayarak devam edebilirsiniz.", true);
+    } finally {
+      if (dom.mapSearchBtn) dom.mapSearchBtn.disabled = false;
+    }
+  }
+
+  function locateUserOnMap() {
+    if (!navigator.geolocation) {
+      setMapStatus("Tarayıcınız konum servisini desteklemiyor.", true);
+      return;
+    }
+    if (dom.mapLocateBtn) dom.mapLocateBtn.disabled = true;
+    setMapStatus("Cihaz konumunuz alınıyor...", false);
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const lat = position.coords.latitude;
+        const lng = position.coords.longitude;
+        moveMapPin(lat, lng, 16);
+        studioState.mapsInput = formatCoords(lat, lng);
+        if (dom.mapsInput) dom.mapsInput.value = studioState.mapsInput;
+        setMapStatus(`Mevcut konumunuz işaretlendi: ${formatCoords(lat, lng)}`, false);
+        updateStageMeta();
+        renderQrLabel();
+        if (dom.mapLocateBtn) dom.mapLocateBtn.disabled = false;
+      },
+      () => {
+        setMapStatus("Konum izni alınamadı. Haritaya tıklayarak veya Google Maps linki yapıştırarak işaretleyebilirsiniz.", true);
+        if (dom.mapLocateBtn) dom.mapLocateBtn.disabled = false;
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
   }
 
   /* ------------------------------------------------------------------
@@ -691,7 +980,7 @@
   }
 
   /* ------------------------------------------------------------------
-     Render 2: Arka Yüz Etiketi (WhatsApp Karekod)
+     Render 2: Arka Yüz Etiketi (WhatsApp veya Google Maps Adres Karekod)
      ------------------------------------------------------------------ */
   function drawWhatsappBubbleIcon(ctx, cx, cy, r, color) {
     ctx.save();
@@ -712,11 +1001,44 @@
     ctx.restore();
   }
 
+  function drawLocationPinIcon(ctx, cx, cy, r, color) {
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 3.2;
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.arc(cx, cy - r * 0.2, r * 0.78, Math.PI * 0.85, Math.PI * 2.15, false);
+    ctx.quadraticCurveTo(cx + r * 0.55, cy + r * 0.65, cx, cy + r * 1.15);
+    ctx.quadraticCurveTo(cx - r * 0.55, cy + r * 0.65, cx - r * 0.7, cy + r * 0.16);
+    ctx.closePath();
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy - r * 0.2, r * 0.26, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function createQrMatrixSafe(url) {
+    try {
+      return window.LureviaQR.create(url, "M");
+    } catch (err) {
+      try {
+        return window.LureviaQR.create(url, "L");
+      } catch (err2) {
+        return null;
+      }
+    }
+  }
+
   function renderQrLabel() {
     if (!dom.qrCanvas || !window.LureviaQR) return;
     const size = getCanvasSize();
     const theme = THEMES[studioState.theme] || THEMES.ivory;
     const isCircle = studioState.shape === "circle";
+    const isLocation = studioState.qrMode === "location";
 
     dom.qrCanvas.width = size;
     dom.qrCanvas.height = size;
@@ -725,33 +1047,78 @@
     setupStickerFrame(ctx, size, theme);
 
     const cx = size / 2;
-    const whatsappUrl = getWhatsappUrl();
-    const normalizedDigits = normalizeWhatsappNumber(studioState.phone);
-    const displayPhone = formatDisplayPhone(studioState.phone, normalizedDigits);
+    let qrPayload;
+    let headerLabel;
+    let footerMainText;
+    let footerSubText;
 
-    // Üst başlık: WhatsApp İletişim
+    if (isLocation) {
+      const loc = resolveLocationQrData();
+      qrPayload = loc.url;
+      headerLabel = "KONUM & ADRES";
+      footerMainText = loc.displayText;
+      footerSubText = "Karekodu okutarak Google Maps'te açın";
+    } else {
+      const normalizedDigits = normalizeWhatsappNumber(studioState.phone);
+      qrPayload = getWhatsappUrl();
+      headerLabel = "WHATSAPP İLETİŞİM";
+      footerMainText = formatDisplayPhone(studioState.phone, normalizedDigits);
+      footerSubText = "Karekodu okutarak WhatsApp'tan ulaşın";
+    }
+
+    // Üst başlık ve ikon
     const headerY = isCircle ? size * 0.165 : size * 0.14;
-    drawWhatsappBubbleIcon(ctx, cx, headerY - 12, isCircle ? 18 : 22, theme.accent);
+    if (isLocation) {
+      drawLocationPinIcon(ctx, cx, headerY - 12, isCircle ? 17 : 21, theme.accent);
+    } else {
+      drawWhatsappBubbleIcon(ctx, cx, headerY - 12, isCircle ? 18 : 22, theme.accent);
+    }
 
     ctx.fillStyle = theme.textPrimary;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.font = `600 ${isCircle ? 21 : 25}px "Plus Jakarta Sans", sans-serif`;
-    drawSpacedText(ctx, "WHATSAPP İLETİŞİM", cx, headerY + (isCircle ? 28 : 34), 4);
+    drawSpacedText(ctx, headerLabel, cx, headerY + (isCircle ? 28 : 34), 4);
 
-    // Karekod matrisi oluştur (ISO 18004 4-modül sessiz bölge uyumu için 3 modül + plaka boşluğu)
-    const qr = window.LureviaQR.create(whatsappUrl, "M");
+    // Karekod matrisi oluştur (ISO 18004 sessiz bölge uyumu için 3 modül + plaka boşluğu)
+    const qr = createQrMatrixSafe(qrPayload);
+    const qrBoxSize = isCircle ? Math.round(size * 0.45) : Math.round(size * 0.5);
+    const platePad = isCircle ? 14 : 20;
+
+    if (!qr) {
+      const fallbackX = Math.round(cx - qrBoxSize / 2);
+      const fallbackY = Math.round(size * (isCircle ? 0.49 : 0.495) - qrBoxSize / 2);
+      ctx.save();
+      drawRoundedRect(ctx, fallbackX, fallbackY, qrBoxSize, qrBoxSize, 18);
+      ctx.fillStyle = theme.qrLight;
+      ctx.fill();
+      ctx.strokeStyle = "#9e2d2d";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.fillStyle = "#9e2d2d";
+      ctx.font = `600 ${isCircle ? 22 : 26}px "Plus Jakarta Sans", sans-serif`;
+      ctx.textBaseline = "top";
+      wrapCenteredText(
+        ctx,
+        "Bağlantı karekod için çok uzun. Haritadan pin seçin veya Google Maps kısa linki kullanın.",
+        cx,
+        fallbackY + qrBoxSize * 0.34,
+        qrBoxSize * 0.82,
+        isCircle ? 32 : 38,
+        4
+      );
+      ctx.restore();
+      return;
+    }
+
     const quietModules = 3;
     const totalModules = qr.size + quietModules * 2;
-
-    const qrBoxSize = isCircle ? Math.round(size * 0.47) : Math.round(size * 0.52);
-    const cellSize = Math.floor(qrBoxSize / totalModules);
+    const cellSize = Math.max(1, Math.floor(qrBoxSize / totalModules));
     const actualQrSize = cellSize * totalModules;
     const qrX = Math.round(cx - actualQrSize / 2);
-    const qrY = Math.round(size * (isCircle ? 0.5 : 0.51) - actualQrSize / 2);
+    const qrY = Math.round(size * (isCircle ? 0.485 : 0.49) - actualQrSize / 2);
 
     // Cam şişe ve koyu temalarda da %100 okunabilirlik için yüksek kontrastlı karekod plakası
-    const platePad = isCircle ? 14 : 20;
     ctx.save();
     drawRoundedRect(
       ctx,
@@ -783,17 +1150,30 @@
       }
     }
 
-    // Alt telefon numarası ve tarama notu
-    const footerStartY = qrY + actualQrSize + platePad + (isCircle ? 38 : 52);
+    // Alt metin (telefon veya adres/konum) ve tarama notu
+    const footerStartY = qrY + actualQrSize + platePad + (isCircle ? 26 : 38);
     ctx.fillStyle = theme.textPrimary;
     ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.font = `600 ${isCircle ? 27 : 34}px "Plus Jakarta Sans", sans-serif`;
-    ctx.fillText(displayPhone, cx, footerStartY);
+    ctx.textBaseline = "top";
 
-    ctx.fillStyle = theme.textSecondary;
-    ctx.font = `500 ${isCircle ? 19 : 23}px "Plus Jakarta Sans", sans-serif`;
-    ctx.fillText("Karekodu okutarak WhatsApp'tan ulaşın", cx, footerStartY + (isCircle ? 36 : 44));
+    if (isLocation) {
+      const locFontSize = footerMainText.length > 34 ? (isCircle ? 20 : 24) : (isCircle ? 23 : 29);
+      const locLineHeight = Math.round(locFontSize * 1.24);
+      const maxLocWidth = isCircle ? size * 0.64 : size * 0.8;
+      ctx.font = `600 ${locFontSize}px "Plus Jakarta Sans", sans-serif`;
+      const textHeight = wrapCenteredText(ctx, footerMainText, cx, footerStartY, maxLocWidth, locLineHeight, 2);
+
+      ctx.fillStyle = theme.textSecondary;
+      ctx.font = `500 ${isCircle ? 17 : 22}px "Plus Jakarta Sans", sans-serif`;
+      ctx.fillText(footerSubText, cx, footerStartY + textHeight + (isCircle ? 10 : 14));
+    } else {
+      ctx.font = `600 ${isCircle ? 27 : 34}px "Plus Jakarta Sans", sans-serif`;
+      ctx.fillText(footerMainText, cx, footerStartY);
+
+      ctx.fillStyle = theme.textSecondary;
+      ctx.font = `500 ${isCircle ? 19 : 23}px "Plus Jakarta Sans", sans-serif`;
+      ctx.fillText(footerSubText, cx, footerStartY + (isCircle ? 38 : 48));
+    }
 
     ctx.restore();
   }
@@ -802,6 +1182,7 @@
     const size = getCanvasSize();
     const shapeLabel = studioState.shape === "circle" ? "10 ml Yuvarlak" : "100 ml Kare";
     const dimText = `${size} × ${size} px · ${shapeLabel}`;
+    const isLocation = studioState.qrMode === "location";
 
     if (dom.frontDimBadge) dom.frontDimBadge.textContent = dimText;
     if (dom.qrDimBadge) dom.qrDimBadge.textContent = dimText;
@@ -813,10 +1194,30 @@
       stage.classList.toggle("circle-mode", studioState.shape === "circle");
     });
 
+    if (dom.qrWhatsappFields) dom.qrWhatsappFields.hidden = isLocation;
+    if (dom.qrLocationFields) dom.qrLocationFields.hidden = !isLocation;
+
+    if (dom.qrCardTitle) {
+      dom.qrCardTitle.textContent = isLocation
+        ? "Adres & Konum Karekod Etiketi"
+        : "WhatsApp Karekod Etiketi";
+    }
+    if (dom.downloadQrBtn) {
+      dom.downloadQrBtn.textContent = isLocation
+        ? "Adres Karekodunu İndir (PNG)"
+        : "WhatsApp Karekodunu İndir (PNG)";
+    }
+
     if (dom.qrTargetLink) {
       const url = getWhatsappUrl();
       dom.qrTargetLink.href = url;
       dom.qrTargetLink.textContent = url;
+    }
+
+    if (dom.locationQrTargetLink) {
+      const loc = resolveLocationQrData();
+      dom.locationQrTargetLink.href = loc.url;
+      dom.locationQrTargetLink.textContent = loc.url;
     }
   }
 
@@ -876,6 +1277,11 @@
   function getFrontFilename() {
     const scentSlug = studioState.scentDisplay !== "none" ? `-${studioState.scentId}` : "";
     return `logo-slogan${scentSlug}-etiket-${getSuffix()}.png`;
+  }
+
+  function getQrFilename() {
+    const prefix = studioState.qrMode === "location" ? "adres-karekod" : "whatsapp-karekod";
+    return `${prefix}-etiket-${getSuffix()}.png`;
   }
 
   /* ------------------------------------------------------------------
@@ -950,12 +1356,66 @@
       });
     }
 
+    document.querySelectorAll("[data-qr-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        studioState.qrMode = btn.dataset.qrMode;
+        document.querySelectorAll("[data-qr-mode]").forEach((b) => {
+          b.classList.toggle("active", b === btn);
+        });
+        updateStageMeta();
+        renderQrLabel();
+        if (studioState.qrMode === "location") {
+          initLocationMap();
+        }
+      });
+    });
+
     if (dom.phoneInput) {
       dom.phoneInput.addEventListener("input", () => {
         studioState.phone = dom.phoneInput.value;
         updateStageMeta();
         renderQrLabel();
       });
+    }
+
+    if (dom.locationNameInput) {
+      dom.locationNameInput.addEventListener("input", () => {
+        studioState.locationName = dom.locationNameInput.value;
+        updateStageMeta();
+        renderQrLabel();
+      });
+    }
+
+    if (dom.mapsInput) {
+      dom.mapsInput.addEventListener("input", () => {
+        studioState.mapsInput = dom.mapsInput.value;
+        const extracted = extractCoordsFromText(studioState.mapsInput);
+        if (extracted) {
+          moveMapPin(extracted.lat, extracted.lng);
+          setMapStatus(`Koordinat algılandı: ${formatCoords(extracted.lat, extracted.lng)}`, false);
+        } else {
+          setMapStatus("", false);
+        }
+        updateStageMeta();
+        renderQrLabel();
+      });
+    }
+
+    if (dom.mapSearchBtn) {
+      dom.mapSearchBtn.addEventListener("click", searchAddressOnMap);
+    }
+
+    if (dom.mapSearchInput) {
+      dom.mapSearchInput.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          searchAddressOnMap();
+        }
+      });
+    }
+
+    if (dom.mapLocateBtn) {
+      dom.mapLocateBtn.addEventListener("click", locateUserOnMap);
     }
 
     document.querySelectorAll("[data-label-shape]").forEach((btn) => {
@@ -986,16 +1446,15 @@
 
     if (dom.downloadQrBtn) {
       dom.downloadQrBtn.addEventListener("click", () => {
-        downloadCanvasAsPng(dom.qrCanvas, `whatsapp-karekod-etiket-${getSuffix()}.png`);
+        downloadCanvasAsPng(dom.qrCanvas, getQrFilename());
       });
     }
 
     if (dom.downloadBothBtn) {
       dom.downloadBothBtn.addEventListener("click", () => {
-        const suffix = getSuffix();
         downloadCanvasAsPng(dom.frontCanvas, getFrontFilename());
         setTimeout(() => {
-          downloadCanvasAsPng(dom.qrCanvas, `whatsapp-karekod-etiket-${suffix}.png`);
+          downloadCanvasAsPng(dom.qrCanvas, getQrFilename());
         }, 280);
       });
     }
@@ -1018,8 +1477,10 @@
     if (typeof SITE_CONFIG !== "undefined") {
       studioState.slogan = SITE_CONFIG.tagline || studioState.slogan;
       studioState.phone = SITE_CONFIG.phoneDisplay || studioState.phone;
+      studioState.locationName = SITE_CONFIG.location || studioState.locationName;
       if (dom.sloganInput) dom.sloganInput.value = studioState.slogan;
       if (dom.phoneInput) dom.phoneInput.value = studioState.phone;
+      if (dom.locationNameInput) dom.locationNameInput.value = studioState.locationName;
     }
 
     bindEvents();
