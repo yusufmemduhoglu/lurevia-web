@@ -80,11 +80,10 @@
 
   let mapInstance = null;
   let mapMarker = null;
-  let modalMapInstance = null;
-  let modalMapMarker = null;
-  let draftLat = DEFAULT_LAT;
-  let draftLng = DEFAULT_LNG;
-  let draftLocationSuggestion = "";
+  let popupMapInstance = null;
+  let popupMapMarker = null;
+  let popupLat = DEFAULT_LAT;
+  let popupLng = DEFAULT_LNG;
 
   const dom = {};
 
@@ -107,22 +106,19 @@
     dom.qrTargetLink = document.getElementById("qrTargetLink");
     dom.locationNameInput = document.getElementById("labelLocationNameInput");
     dom.mapsInput = document.getElementById("labelMapsInput");
-    dom.openMapModalTrigger = document.getElementById("openMapModalTrigger");
-    dom.openMapModalBtn = document.getElementById("openMapModalBtn");
+    dom.mapSearchInput = document.getElementById("mapSearchInput");
+    dom.mapSearchBtn = document.getElementById("mapSearchBtn");
+    dom.mapLocateBtn = document.getElementById("mapLocateBtn");
     dom.locationMapPicker = document.getElementById("locationMapPicker");
+    dom.openMapPopupBtn = document.getElementById("openMapPopupBtn");
+    dom.mapPopup = document.getElementById("mapPopup");
+    dom.mapPopupCloseBtn = document.getElementById("mapPopupCloseBtn");
+    dom.popupLocationMap = document.getElementById("popupLocationMap");
+    dom.popupSelectedCoords = document.getElementById("popupSelectedCoords");
+    dom.mapPopupCancelBtn = document.getElementById("mapPopupCancelBtn");
+    dom.mapPopupConfirmBtn = document.getElementById("mapPopupConfirmBtn");
     dom.mapPickerStatus = document.getElementById("mapPickerStatus");
     dom.locationQrTargetLink = document.getElementById("locationQrTargetLink");
-    dom.mapPickerModal = document.getElementById("mapPickerModal");
-    dom.mapModalCloseBtn = document.getElementById("mapModalCloseBtn");
-    dom.modalMapSearchInput = document.getElementById("modalMapSearchInput");
-    dom.modalMapSearchBtn = document.getElementById("modalMapSearchBtn");
-    dom.modalMapLocateBtn = document.getElementById("modalMapLocateBtn");
-    dom.modalMapStatus = document.getElementById("modalMapStatus");
-    dom.modalLocationMap = document.getElementById("modalLocationMap");
-    dom.modalSelectedCoords = document.getElementById("modalSelectedCoords");
-    dom.modalMapsPreviewLink = document.getElementById("modalMapsPreviewLink");
-    dom.mapModalCancelBtn = document.getElementById("mapModalCancelBtn");
-    dom.mapModalConfirmBtn = document.getElementById("mapModalConfirmBtn");
     dom.qrCardTitle = document.getElementById("qrCardTitle");
     dom.frontDimBadge = document.getElementById("frontDimBadge");
     dom.qrDimBadge = document.getElementById("qrDimBadge");
@@ -474,6 +470,19 @@
     };
   }
 
+  function setMapStatus(message, isError) {
+    if (!dom.mapPickerStatus) return;
+    if (!message) {
+      dom.mapPickerStatus.textContent = "";
+      dom.mapPickerStatus.hidden = true;
+      dom.mapPickerStatus.classList.remove("is-error");
+      return;
+    }
+    dom.mapPickerStatus.textContent = message;
+    dom.mapPickerStatus.classList.toggle("is-error", Boolean(isError));
+    dom.mapPickerStatus.hidden = false;
+  }
+
   function createPinIcon(L) {
     return L.divIcon({
       className: "lurevia-map-pin",
@@ -483,34 +492,89 @@
     });
   }
 
-  function setStatusEl(el, message, isError) {
-    if (!el) return;
-    if (!message) {
-      el.textContent = "";
-      el.hidden = true;
-      el.classList.remove("is-error");
+  function openMapPopup() {
+    if (!dom.mapPopup) return;
+    const extracted = extractCoordsFromText(studioState.mapsInput);
+    popupLat = extracted ? extracted.lat : studioState.lat;
+    popupLng = extracted ? extracted.lng : studioState.lng;
+    if (dom.popupSelectedCoords) {
+      dom.popupSelectedCoords.textContent = formatCoords(popupLat, popupLng);
+    }
+
+    dom.mapPopup.hidden = false;
+    document.body.classList.add("modal-open");
+
+    if (!dom.popupLocationMap) return;
+    if (typeof window.L === "undefined") {
+      dom.popupLocationMap.innerHTML =
+        '<div class="map-offline-fallback">Etkileşimli harita şu an yüklenemedi. Link, koordinat veya adres girerek devam edebilirsiniz.</div>';
       return;
     }
-    el.textContent = message;
-    el.classList.toggle("is-error", Boolean(isError));
-    el.hidden = false;
-  }
 
-  function setMapStatus(message, isError) {
-    setStatusEl(dom.mapPickerStatus, message, isError);
-  }
-
-  function setModalMapStatus(message, isError) {
-    setStatusEl(dom.modalMapStatus, message, isError);
-  }
-
-  function updateModalSelectionDisplay() {
-    if (dom.modalSelectedCoords) {
-      dom.modalSelectedCoords.textContent = formatCoords(draftLat, draftLng);
+    if (popupMapInstance) {
+      popupMapMarker.setLatLng([popupLat, popupLng]);
+      popupMapInstance.setView([popupLat, popupLng], 16);
+      setTimeout(() => popupMapInstance.invalidateSize(), 80);
+      return;
     }
-    if (dom.modalMapsPreviewLink) {
-      dom.modalMapsPreviewLink.href = buildGoogleMapsCoordsUrl(draftLat, draftLng);
+
+    const L = window.L;
+    popupMapInstance = L.map(dom.popupLocationMap, {
+      center: [popupLat, popupLng],
+      zoom: 16,
+      scrollWheelZoom: true
+    });
+
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap",
+      maxZoom: 19
+    }).addTo(popupMapInstance);
+
+    popupMapMarker = L.marker([popupLat, popupLng], {
+      draggable: true,
+      icon: createPinIcon(L)
+    }).addTo(popupMapInstance);
+
+    function setPopupCoords(lat, lng) {
+      popupLat = lat;
+      popupLng = lng;
+      if (dom.popupSelectedCoords) {
+        dom.popupSelectedCoords.textContent = formatCoords(lat, lng);
+      }
     }
+
+    popupMapMarker.on("dragend", () => {
+      const pos = popupMapMarker.getLatLng();
+      setPopupCoords(pos.lat, pos.lng);
+    });
+
+    popupMapInstance.on("click", (event) => {
+      popupMapMarker.setLatLng([event.latlng.lat, event.latlng.lng]);
+      setPopupCoords(event.latlng.lat, event.latlng.lng);
+    });
+
+    setTimeout(() => popupMapInstance.invalidateSize(), 80);
+  }
+
+  function closeMapPopup() {
+    if (!dom.mapPopup) return;
+    dom.mapPopup.hidden = true;
+    const scentModal = document.getElementById("scentModal");
+    if (!scentModal || scentModal.hidden) {
+      document.body.classList.remove("modal-open");
+    }
+  }
+
+  function confirmMapPopup() {
+    moveMapPin(popupLat, popupLng, 15);
+    studioState.mapsInput = formatCoords(popupLat, popupLng);
+    if (dom.mapsInput) {
+      dom.mapsInput.value = studioState.mapsInput;
+    }
+    setMapStatus(`Konum seçildi: ${formatCoords(popupLat, popupLng)}`, false);
+    updateStageMeta();
+    renderQrLabel();
+    closeMapPopup();
   }
 
   function initLocationMap() {
@@ -525,7 +589,7 @@
 
     if (typeof window.L === "undefined") {
       dom.locationMapPicker.innerHTML =
-        '<div class="map-offline-fallback">Harita önizlemesi şu an yüklenemedi. Link veya koordinat yapıştırarak karekod oluşturabilirsiniz.</div>';
+        '<div class="map-offline-fallback">Etkileşimli harita şu an yüklenemedi (internet bağlantısı gerekebilir). Yukarıdaki alana Google Maps linki, koordinat veya adres yapıştırarak karekodu oluşturabilirsiniz.</div>';
       return;
     }
 
@@ -533,24 +597,41 @@
     mapInstance = L.map(dom.locationMapPicker, {
       center: [studioState.lat, studioState.lng],
       zoom: 13,
-      dragging: false,
-      scrollWheelZoom: false,
-      doubleClickZoom: false,
-      boxZoom: false,
-      keyboard: false,
-      zoomControl: false,
-      attributionControl: false
+      scrollWheelZoom: false
     });
 
     L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap",
       maxZoom: 19
     }).addTo(mapInstance);
 
     mapMarker = L.marker([studioState.lat, studioState.lng], {
-      draggable: false,
-      interactive: false,
+      draggable: true,
       icon: createPinIcon(L)
     }).addTo(mapInstance);
+
+    function applyPickedCoords(lat, lng) {
+      studioState.lat = lat;
+      studioState.lng = lng;
+      studioState.mapsInput = formatCoords(lat, lng);
+      if (dom.mapsInput) {
+        dom.mapsInput.value = studioState.mapsInput;
+      }
+      setMapStatus(`Konum işaretlendi: ${formatCoords(lat, lng)}`, false);
+      updateStageMeta();
+      renderQrLabel();
+    }
+
+    mapMarker.on("dragend", () => {
+      const pos = mapMarker.getLatLng();
+      applyPickedCoords(pos.lat, pos.lng);
+    });
+
+    mapInstance.on("click", (event) => {
+      const { lat, lng } = event.latlng;
+      mapMarker.setLatLng([lat, lng]);
+      applyPickedCoords(lat, lng);
+    });
 
     setTimeout(() => {
       mapInstance.invalidateSize();
@@ -570,141 +651,16 @@
     }
   }
 
-  function initModalMap() {
-    if (!dom.modalLocationMap) return;
-
-    if (modalMapInstance) {
-      modalMapMarker.setLatLng([draftLat, draftLng]);
-      modalMapInstance.setView([draftLat, draftLng], 15);
-      setTimeout(() => {
-        modalMapInstance.invalidateSize();
-      }, 80);
-      return;
-    }
-
-    if (typeof window.L === "undefined") {
-      dom.modalLocationMap.innerHTML =
-        '<div class="map-offline-fallback">Etkileşimli harita şu an yüklenemedi (internet bağlantısı gerekebilir). Önceki alana Google Maps linki, koordinat veya adres yapıştırarak karekodu oluşturabilirsiniz.</div>';
-      return;
-    }
-
-    const L = window.L;
-    modalMapInstance = L.map(dom.modalLocationMap, {
-      center: [draftLat, draftLng],
-      zoom: 15,
-      scrollWheelZoom: true
-    });
-
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: "&copy; OpenStreetMap",
-      maxZoom: 19
-    }).addTo(modalMapInstance);
-
-    modalMapMarker = L.marker([draftLat, draftLng], {
-      draggable: true,
-      icon: createPinIcon(L)
-    }).addTo(modalMapInstance);
-
-    function updateDraftCoords(lat, lng) {
-      draftLat = lat;
-      draftLng = lng;
-      draftLocationSuggestion = "";
-      updateModalSelectionDisplay();
-      setModalMapStatus("Konum işaretlendi. Onaylamak için \"Bu Konumu Seç\" butonuna tıklayın.", false);
-    }
-
-    modalMapMarker.on("dragend", () => {
-      const pos = modalMapMarker.getLatLng();
-      updateDraftCoords(pos.lat, pos.lng);
-    });
-
-    modalMapInstance.on("click", (event) => {
-      const { lat, lng } = event.latlng;
-      modalMapMarker.setLatLng([lat, lng]);
-      updateDraftCoords(lat, lng);
-    });
-
-    setTimeout(() => {
-      modalMapInstance.invalidateSize();
-    }, 100);
-  }
-
-  function moveModalPin(lat, lng, zoom) {
-    draftLat = lat;
-    draftLng = lng;
-    if (modalMapInstance && modalMapMarker) {
-      modalMapMarker.setLatLng([lat, lng]);
-      if (typeof zoom === "number") {
-        modalMapInstance.setView([lat, lng], zoom);
-      } else {
-        modalMapInstance.panTo([lat, lng]);
-      }
-    }
-    updateModalSelectionDisplay();
-  }
-
-  function openMapPickerModal() {
-    if (!dom.mapPickerModal) return;
-
-    const extracted = extractCoordsFromText(studioState.mapsInput);
-    draftLat = extracted ? extracted.lat : studioState.lat;
-    draftLng = extracted ? extracted.lng : studioState.lng;
-    draftLocationSuggestion = "";
-
-    updateModalSelectionDisplay();
-    setModalMapStatus("", false);
-
-    dom.mapPickerModal.hidden = false;
-    document.body.classList.add("modal-open");
-
-    initModalMap();
-    if (dom.modalMapSearchInput) {
-      dom.modalMapSearchInput.focus();
-    }
-  }
-
-  function closeMapPickerModal() {
-    if (!dom.mapPickerModal) return;
-    dom.mapPickerModal.hidden = true;
-    const scentModalOpen = document.getElementById("scentModal") && !document.getElementById("scentModal").hidden;
-    if (!scentModalOpen) {
-      document.body.classList.remove("modal-open");
-    }
-  }
-
-  function confirmMapPickerSelection() {
-    moveMapPin(draftLat, draftLng, 14);
-    studioState.mapsInput = formatCoords(draftLat, draftLng);
-    if (dom.mapsInput) {
-      dom.mapsInput.value = studioState.mapsInput;
-    }
-
-    if (
-      draftLocationSuggestion &&
-      (!studioState.locationName.trim() || studioState.locationName === "İstanbul, Türkiye")
-    ) {
-      studioState.locationName = draftLocationSuggestion;
-      if (dom.locationNameInput) {
-        dom.locationNameInput.value = draftLocationSuggestion;
-      }
-    }
-
-    setMapStatus(`Konum seçildi: ${formatCoords(draftLat, draftLng)}`, false);
-    updateStageMeta();
-    renderQrLabel();
-    closeMapPickerModal();
-  }
-
   async function searchAddressOnMap() {
-    if (!dom.modalMapSearchInput) return;
-    const query = dom.modalMapSearchInput.value.trim();
+    if (!dom.mapSearchInput) return;
+    const query = dom.mapSearchInput.value.trim();
     if (!query) {
-      setModalMapStatus("Lütfen aramak için bir adres veya yer adı yazın.", true);
+      setMapStatus("Lütfen aramak için bir adres veya yer adı yazın.", true);
       return;
     }
 
-    if (dom.modalMapSearchBtn) dom.modalMapSearchBtn.disabled = true;
-    setModalMapStatus("Konum aranıyor...", false);
+    if (dom.mapSearchBtn) dom.mapSearchBtn.disabled = true;
+    setMapStatus("Konum aranıyor...", false);
 
     try {
       const endpoint = `https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=tr&q=${encodeURIComponent(query)}`;
@@ -712,46 +668,60 @@
       if (!res.ok) throw new Error("Search failed");
       const results = await res.json();
       if (!results || !results.length) {
-        setModalMapStatus("Adres bulunamadı. Farklı bir ifade deneyin veya haritadan el ile işaretleyin.", true);
+        setMapStatus("Adres bulunamadı. Farklı bir ifade deneyin veya haritadan el ile işaretleyin.", true);
         return;
       }
 
       const hit = results[0];
       const lat = parseFloat(hit.lat);
       const lng = parseFloat(hit.lon);
-      moveModalPin(lat, lng, 17);
+      moveMapPin(lat, lng, 16);
+      studioState.mapsInput = formatCoords(lat, lng);
+      if (dom.mapsInput) dom.mapsInput.value = studioState.mapsInput;
 
-      const shortParts = String(hit.display_name || query).split(",").map((s) => s.trim()).filter(Boolean);
-      draftLocationSuggestion = shortParts.slice(0, 3).join(", ").slice(0, 80);
+      // Etiket üzerindeki adres yazısı varsayılandaysa veya boşsa arama sonucunu kısaltıp öner
+      if (!studioState.locationName.trim() || studioState.locationName === "İstanbul, Türkiye") {
+        const shortParts = String(hit.display_name || query).split(",").map((s) => s.trim()).filter(Boolean);
+        const suggested = shortParts.slice(0, 3).join(", ").slice(0, 80);
+        if (suggested) {
+          studioState.locationName = suggested;
+          if (dom.locationNameInput) dom.locationNameInput.value = suggested;
+        }
+      }
 
-      setModalMapStatus("Konum bulundu. Pini sürükleyip ince ayar yapabilir, ardından \"Bu Konumu Seç\"e tıklayabilirsiniz.", false);
+      setMapStatus("Konum bulundu ve haritada işaretlendi. Gerekirse pini sürükleyip ince ayar yapabilirsiniz.", false);
+      updateStageMeta();
+      renderQrLabel();
     } catch (err) {
-      setModalMapStatus("Harita aramasına ulaşılamadı. Haritaya tıklayarak pini kendiniz yerleştirebilirsiniz.", true);
+      setMapStatus("Harita aramasına ulaşılamadı. Google Maps linki yapıştırarak veya haritaya tıklayarak devam edebilirsiniz.", true);
     } finally {
-      if (dom.modalMapSearchBtn) dom.modalMapSearchBtn.disabled = false;
+      if (dom.mapSearchBtn) dom.mapSearchBtn.disabled = false;
     }
   }
 
   function locateUserOnMap() {
     if (!navigator.geolocation) {
-      setModalMapStatus("Tarayıcınız konum servisini desteklemiyor.", true);
+      setMapStatus("Tarayıcınız konum servisini desteklemiyor.", true);
       return;
     }
-    if (dom.modalMapLocateBtn) dom.modalMapLocateBtn.disabled = true;
-    setModalMapStatus("Cihaz konumunuz alınıyor...", false);
+    if (dom.mapLocateBtn) dom.mapLocateBtn.disabled = true;
+    setMapStatus("Cihaz konumunuz alınıyor...", false);
 
     navigator.geolocation.getCurrentPosition(
       (position) => {
         const lat = position.coords.latitude;
         const lng = position.coords.longitude;
-        draftLocationSuggestion = "";
-        moveModalPin(lat, lng, 17);
-        setModalMapStatus(`Mevcut konumunuz bulundu (${formatCoords(lat, lng)}). "Bu Konumu Seç" ile onaylayın.`, false);
-        if (dom.modalMapLocateBtn) dom.modalMapLocateBtn.disabled = false;
+        moveMapPin(lat, lng, 16);
+        studioState.mapsInput = formatCoords(lat, lng);
+        if (dom.mapsInput) dom.mapsInput.value = studioState.mapsInput;
+        setMapStatus(`Mevcut konumunuz işaretlendi: ${formatCoords(lat, lng)}`, false);
+        updateStageMeta();
+        renderQrLabel();
+        if (dom.mapLocateBtn) dom.mapLocateBtn.disabled = false;
       },
       () => {
-        setModalMapStatus("Konum izni alınamadı. Haritaya tıklayarak el ile işaretleyebilirsiniz.", true);
-        if (dom.modalMapLocateBtn) dom.modalMapLocateBtn.disabled = false;
+        setMapStatus("Konum izni alınamadı. Haritaya tıklayarak veya Google Maps linki yapıştırarak işaretleyebilirsiniz.", true);
+        if (dom.mapLocateBtn) dom.mapLocateBtn.disabled = false;
       },
       { enableHighAccuracy: true, timeout: 10000 }
     );
@@ -1529,52 +1499,12 @@
       });
     }
 
-    if (dom.openMapModalBtn) {
-      dom.openMapModalBtn.addEventListener("click", openMapPickerModal);
+    if (dom.mapSearchBtn) {
+      dom.mapSearchBtn.addEventListener("click", searchAddressOnMap);
     }
 
-    if (dom.openMapModalTrigger) {
-      dom.openMapModalTrigger.addEventListener("click", openMapPickerModal);
-      dom.openMapModalTrigger.addEventListener("keydown", (event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          openMapPickerModal();
-        }
-      });
-    }
-
-    if (dom.mapModalCloseBtn) {
-      dom.mapModalCloseBtn.addEventListener("click", closeMapPickerModal);
-    }
-
-    if (dom.mapModalCancelBtn) {
-      dom.mapModalCancelBtn.addEventListener("click", closeMapPickerModal);
-    }
-
-    if (dom.mapModalConfirmBtn) {
-      dom.mapModalConfirmBtn.addEventListener("click", confirmMapPickerSelection);
-    }
-
-    if (dom.mapPickerModal) {
-      dom.mapPickerModal.addEventListener("click", (event) => {
-        if (event.target === dom.mapPickerModal) {
-          closeMapPickerModal();
-        }
-      });
-    }
-
-    document.addEventListener("keydown", (event) => {
-      if (event.key === "Escape" && dom.mapPickerModal && !dom.mapPickerModal.hidden) {
-        closeMapPickerModal();
-      }
-    });
-
-    if (dom.modalMapSearchBtn) {
-      dom.modalMapSearchBtn.addEventListener("click", searchAddressOnMap);
-    }
-
-    if (dom.modalMapSearchInput) {
-      dom.modalMapSearchInput.addEventListener("keydown", (event) => {
+    if (dom.mapSearchInput) {
+      dom.mapSearchInput.addEventListener("keydown", (event) => {
         if (event.key === "Enter") {
           event.preventDefault();
           searchAddressOnMap();
@@ -1582,9 +1512,37 @@
       });
     }
 
-    if (dom.modalMapLocateBtn) {
-      dom.modalMapLocateBtn.addEventListener("click", locateUserOnMap);
+    if (dom.mapLocateBtn) {
+      dom.mapLocateBtn.addEventListener("click", locateUserOnMap);
     }
+
+    if (dom.openMapPopupBtn) {
+      dom.openMapPopupBtn.addEventListener("click", openMapPopup);
+    }
+
+    if (dom.mapPopupCloseBtn) {
+      dom.mapPopupCloseBtn.addEventListener("click", closeMapPopup);
+    }
+
+    if (dom.mapPopupCancelBtn) {
+      dom.mapPopupCancelBtn.addEventListener("click", closeMapPopup);
+    }
+
+    if (dom.mapPopupConfirmBtn) {
+      dom.mapPopupConfirmBtn.addEventListener("click", confirmMapPopup);
+    }
+
+    if (dom.mapPopup) {
+      dom.mapPopup.addEventListener("click", (event) => {
+        if (event.target === dom.mapPopup) closeMapPopup();
+      });
+    }
+
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && dom.mapPopup && !dom.mapPopup.hidden) {
+        closeMapPopup();
+      }
+    });
 
     document.querySelectorAll("[data-label-shape]").forEach((btn) => {
       btn.addEventListener("click", () => {
