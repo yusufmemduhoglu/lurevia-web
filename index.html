@@ -418,24 +418,23 @@
                   id="labelMapsInput"
                   placeholder="https://maps.app.goo.gl/... veya 41.008238, 28.978359"
                 />
-                <div class="map-search-row">
-                  <input
-                    type="text"
-                    id="mapSearchInput"
-                    placeholder="Haritada yer veya adres ara..."
-                    aria-label="Haritada yer veya adres ara"
-                  />
-                  <button type="button" class="map-action-btn" id="mapSearchBtn">Ara</button>
-                  <button type="button" class="map-action-btn map-locate-btn" id="mapLocateBtn" title="Mevcut konumumu kullan" aria-label="Mevcut konumumu kullan">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                      <circle cx="12" cy="12" r="3" />
-                      <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+                <div class="map-preview-trigger" id="openMapModalTrigger" role="button" tabindex="0" aria-label="Haritayı büyütüp konum seçmek için tıklayın">
+                  <div class="location-map-picker" id="locationMapPicker" aria-label="Seçili konum önizleme haritası"></div>
+                  <span class="map-expand-badge" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <polyline points="15 3 21 3 21 9" />
+                      <polyline points="9 21 3 21 3 15" />
+                      <line x1="21" y1="3" x2="14" y2="10" />
+                      <line x1="3" y1="21" x2="10" y2="14" />
                     </svg>
-                  </button>
+                    Büyüt
+                  </span>
                 </div>
-                <div class="location-map-picker" id="locationMapPicker" aria-label="Google Maps konum seçici harita"></div>
+                <button type="button" class="btn btn-outline-dark btn-block map-open-btn" id="openMapModalBtn">
+                  Haritayı Büyüt ve Konum Seç
+                </button>
                 <p class="map-picker-hint">
-                  Haritaya tıklayarak veya pini sürükleyerek konumu işaretleyin; Google Maps karekodu anında güncellenir.
+                  Haritayı büyütüp yakınlaştırarak tam konumu işaretleyin; Google Maps karekodu otomatik güncellenir.
                 </p>
                 <p class="map-picker-status" id="mapPickerStatus" role="status" aria-live="polite" hidden></p>
                 <div class="qr-link-preview">
@@ -903,6 +902,56 @@
               Teklif Formuna Ekle
             </button>
           </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Büyütülmüş Harita Konum Seçici Modalı -->
+  <div class="modal-backdrop map-modal-backdrop" id="mapPickerModal" role="dialog" aria-modal="true" aria-labelledby="mapModalTitle" hidden>
+    <div class="map-modal-dialog">
+      <div class="map-modal-header">
+        <div>
+          <h3 id="mapModalTitle">Haritadan Konum Seç</h3>
+          <p>Haritayı yakınlaştırıp tıklayarak veya pini sürükleyerek tam noktayı işaretleyin, ardından onaylayın.</p>
+        </div>
+        <button type="button" class="modal-close map-modal-close" id="mapModalCloseBtn" aria-label="Harita penceresini kapat">
+          &times;
+        </button>
+      </div>
+
+      <div class="map-modal-toolbar">
+        <input
+          type="text"
+          id="modalMapSearchInput"
+          placeholder="Adres, sokak, mekan veya ilçe ara..."
+          aria-label="Adres veya mekan ara"
+        />
+        <button type="button" class="map-action-btn" id="modalMapSearchBtn">Ara</button>
+        <button type="button" class="map-action-btn map-locate-btn" id="modalMapLocateBtn" title="Mevcut konumumu kullan" aria-label="Mevcut konumumu kullan">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+          </svg>
+          <span>Konumum</span>
+        </button>
+      </div>
+
+      <p class="map-picker-status map-modal-status" id="modalMapStatus" role="status" aria-live="polite" hidden></p>
+
+      <div class="modal-location-map" id="modalLocationMap" aria-label="Büyütülmüş etkileşimli konum seçici harita"></div>
+
+      <div class="map-modal-footer">
+        <div class="map-modal-selection">
+          <span>Seçili Konum:</span>
+          <strong id="modalSelectedCoords">41.008238, 28.978359</strong>
+          <a href="https://www.google.com/maps?q=41.008238,28.978359" id="modalMapsPreviewLink" target="_blank" rel="noopener noreferrer">
+            Google Maps'te Önizle
+          </a>
+        </div>
+        <div class="map-modal-actions">
+          <button type="button" class="btn btn-outline-dark" id="mapModalCancelBtn">Vazgeç</button>
+          <button type="button" class="btn btn-primary" id="mapModalConfirmBtn">Bu Konumu Seç</button>
         </div>
       </div>
     </div>
